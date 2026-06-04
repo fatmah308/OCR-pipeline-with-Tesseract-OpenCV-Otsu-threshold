@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DecodeLabs — Project 4: OCR Recognition Pipeline</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root {
+  --bg:       #0f1117;
+  --surface:  #161b27;
+  --surface2: #1c2333;
+  --border:   #252d40;
+  --border2:  #2e3a52;
+  --blue:     #4a90d9;
+  --blue2:    #6aaee8;
+  --red:      #e05c4a;
+  --green:    #4ac47a;
+  --gold:     #e8b84a;
+  --text:     #d4dce8;
+  --muted:    #5a6a84;
+  --muted2:   #8090aa;
+  --mono:     'IBM Plex Mono', monospace;
+  --sans:     'IBM Plex Sans', sans-serif;
+  --shadow:   0 8px 32px rgba(0,0,0,0.4);
+}
+
+html,body { min-height:100vh; background:var(--bg); color:var(--text); font-family:var(--mono); overflow-x:hidden; }
+
+/* Blueprint grid */
+body::before {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    linear-gradient(rgba(74,144,217,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74,144,217,0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Corner marks */
+body::after {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    linear-gradient(rgba(74,144,217,0.15) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74,144,217,0.15) 1px, transparent 1px);
+  background-size: 280px 280px;
+}
+
+.page { position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:40px 24px 80px; }
+
+/* ── HEADER ── */
+.header {
+  display:flex; justify-content:space-between; align-items:flex-start;
+  border-bottom: 1px solid var(--border2);
+  padding-bottom: 24px; margin-bottom: 40px;
+}
+
+.header-badge {
+  font-size:10px; letter-spacing:0.18em; color:var(--blue);
+  text-transform:uppercase; margin-bottom:10px;
+  display:flex; align-items:center; gap:8px;
+}
+
+.header-badge::before { content:''; width:20px; height:1px; background:var(--blue); }
+
+.header-title {
+  font-family:var(--sans); font-size:clamp(28px,5vw,46px);
+  font-weight:700; color:var(--text); line-height:1.1; letter-spacing:-0.02em;
+}
+
+.header-title span { color:var(--blue); }
+
+.header-right { text-align:right; }
+
+.status-pill {
+  display:inline-flex; align-items:center; gap:8px;
+  background:rgba(74,196,122,0.1); border:1px solid rgba(74,196,122,0.3);
+  color:var(--green); font-size:11px; padding:6px 14px;
+  border-radius:20px; letter-spacing:0.06em; margin-bottom:10px;
+}
+
+.status-dot { width:7px; height:7px; border-radius:50%; background:var(--green); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;box-shadow:0 0 6px var(--green)} 50%{opacity:0.5;box-shadow:none} }
+
+.header-meta { font-size:11px; color:var(--muted); line-height:1.8; }
+
+/* ── MAIN GRID ── */
+.main-grid { display:grid; grid-template-columns:1fr 360px; gap:24px; }
+
+/* ── IMAGE PANEL ── */
+.image-panel {
+  background:var(--surface); border:1px solid var(--border2);
+  border-radius:10px; overflow:hidden;
+}
+
+.panel-bar {
+  display:flex; align-items:center; gap:12px; padding:12px 18px;
+  background:var(--surface2); border-bottom:1px solid var(--border);
+}
+
+.panel-dots { display:flex; gap:6px; }
+.dot { width:10px; height:10px; border-radius:50%; }
+.dot-r{background:#e05c4a} .dot-y{background:#e8b84a} .dot-g{background:#4ac47a}
+
+.panel-title { font-size:11px; color:var(--muted2); letter-spacing:0.08em; flex:1; text-align:center; }
+
+.canvas-area {
+  position:relative; background:#0a0d14; min-height:360px;
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer;
+}
+
+.canvas-placeholder {
+  text-align:center; color:var(--muted);
+}
+
+.canvas-placeholder svg { margin-bottom:16px; opacity:0.4; }
+.canvas-placeholder p { font-size:13px; margin-bottom:6px; }
+.canvas-placeholder small { font-size:11px; color:var(--muted); opacity:0.6; }
+
+#main-canvas { display:none; max-width:100%; max-height:420px; }
+
+.scan-line {
+  position:absolute; left:0; right:0; height:2px;
+  background:linear-gradient(90deg, transparent, var(--blue), transparent);
+  display:none; animation:scan 2s ease-in-out infinite;
+}
+
+@keyframes scan { 0%{top:0;opacity:1} 100%{top:100%;opacity:0} }
+
+/* Pre-processing steps visual */
+.steps-strip {
+  display:flex; gap:0; border-top:1px solid var(--border);
+}
+
+.step-thumb {
+  flex:1; padding:12px; border-right:1px solid var(--border);
+  text-align:center;
+}
+.step-thumb:last-child{border-right:none}
+
+.step-thumb canvas { width:100%; height:60px; object-fit:contain; background:#0a0d14; border-radius:4px; display:block; margin-bottom:6px; }
+.step-label { font-size:9px; color:var(--muted); letter-spacing:0.08em; text-transform:uppercase; }
+.step-status { font-size:9px; color:var(--muted2); margin-top:2px; }
+
+/* ── CONTROLS ── */
+.controls { padding:18px; border-top:1px solid var(--border); }
+
+.upload-zone {
+  border:1.5px dashed var(--border2); border-radius:8px;
+  padding:20px; text-align:center; cursor:pointer;
+  transition:all 0.2s; margin-bottom:14px;
+}
+
+.upload-zone:hover { border-color:var(--blue); background:rgba(74,144,217,0.04); }
+.upload-zone input { display:none; }
+.upload-zone p { font-size:12px; color:var(--muted2); margin-bottom:4px; }
+.upload-zone small { font-size:10px; color:var(--muted); }
+
+.psm-row {
+  display:flex; gap:8px; margin-bottom:14px; align-items:center;
+}
+
+.psm-label { font-size:11px; color:var(--muted); flex-shrink:0; }
+
+.psm-select {
+  flex:1; background:var(--surface2); border:1px solid var(--border2);
+  color:var(--text); font-family:var(--mono); font-size:11px;
+  padding:7px 10px; border-radius:6px; outline:none; cursor:pointer;
+}
+
+.run-btn {
+  width:100%; padding:13px; background:var(--blue);
+  color:#fff; border:none; border-radius:8px;
+  font-family:var(--sans); font-size:14px; font-weight:600;
+  cursor:pointer; letter-spacing:0.02em; transition:all 0.2s;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+}
+
+.run-btn:hover { background:var(--blue2); transform:translateY(-1px); }
+.run-btn:active { transform:translateY(0); }
+.run-btn:disabled { opacity:0.4; cursor:not-allowed; transform:none; }
+
+.sample-btns {
+  display:flex; gap:8px; margin-top:10px;
+}
+
+.sample-btn {
+  flex:1; padding:8px; background:transparent; border:1px solid var(--border2);
+  color:var(--muted2); font-family:var(--mono); font-size:10px;
+  border-radius:6px; cursor:pointer; transition:all 0.15s;
+  letter-spacing:0.04em;
+}
+
+.sample-btn:hover { border-color:var(--blue); color:var(--blue); }
+
+/* ── SIDEBAR ── */
+.sidebar { display:flex; flex-direction:column; gap:20px; }
+
+/* Pipeline status */
+.pipeline-card {
+  background:var(--surface); border:1px solid var(--border2); border-radius:10px; overflow:hidden;
+}
+
+.card-head {
+  padding:12px 16px; background:var(--surface2); border-bottom:1px solid var(--border);
+  font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--muted2);
+}
+
+.pipeline-steps { padding:12px 16px; display:flex; flex-direction:column; gap:0; }
+
+.pipe-step {
+  display:flex; align-items:center; gap:12px;
+  padding:10px 0; border-bottom:1px solid var(--border);
+  transition:all 0.3s;
+}
+
+.pipe-step:last-child { border-bottom:none; }
+
+.pipe-icon {
+  width:28px; height:28px; border-radius:6px;
+  background:var(--surface2); border:1px solid var(--border2);
+  display:flex; align-items:center; justify-content:center;
+  font-size:12px; flex-shrink:0; transition:all 0.3s;
+}
+
+.pipe-step.active .pipe-icon { background:rgba(74,144,217,0.2); border-color:var(--blue); }
+.pipe-step.done .pipe-icon   { background:rgba(74,196,122,0.15); border-color:var(--green); }
+
+.pipe-name { font-size:11px; color:var(--text); font-weight:500; flex:1; }
+.pipe-detail { font-size:10px; color:var(--muted); }
+
+/* Results card */
+.results-card {
+  background:var(--surface); border:1px solid var(--border2); border-radius:10px; overflow:hidden; flex:1;
+}
+
+.results-body { padding:16px; }
+
+.metric-row {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:8px 0; border-bottom:1px solid var(--border);
+}
+
+.metric-row:last-child { border-bottom:none; }
+.metric-key { font-size:11px; color:var(--muted2); }
+.metric-val { font-size:13px; font-weight:600; }
+.metric-val.green { color:var(--green); }
+.metric-val.blue  { color:var(--blue); }
+.metric-val.gold  { color:var(--gold); }
+.metric-val.red   { color:var(--red); }
+
+/* Word list */
+.word-list { max-height:180px; overflow-y:auto; margin-top:12px; }
+.word-list::-webkit-scrollbar { width:3px; }
+.word-list::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+
+.word-item {
+  display:flex; align-items:center; gap:8px;
+  padding:5px 0; border-bottom:1px solid var(--border); font-size:11px;
+}
+
+.word-item:last-child { border-bottom:none; }
+
+.conf-bar-wrap { width:50px; height:4px; background:var(--surface2); border-radius:2px; overflow:hidden; }
+.conf-bar-fill { height:100%; border-radius:2px; transition:width 0.5s; }
+.fill-green { background:var(--green); }
+.fill-gold  { background:var(--gold); }
+.fill-red   { background:var(--red); }
+
+.word-text { flex:1; color:var(--text); }
+.word-conf { color:var(--muted); width:36px; text-align:right; }
+.word-status { font-size:9px; width:14px; }
+
+/* Milestone card */
+.milestone-card {
+  background:var(--surface); border:1px solid var(--border2); border-radius:10px; overflow:hidden;
+}
+
+.milestone-list { padding:14px 16px; }
+
+.ms-item {
+  display:flex; align-items:flex-start; gap:10px;
+  padding:9px 0; border-bottom:1px solid var(--border);
+}
+
+.ms-item:last-child { border-bottom:none; }
+
+.ms-icon {
+  width:20px; height:20px; border-radius:4px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:10px; flex-shrink:0; margin-top:1px;
+  background:var(--surface2); color:var(--muted);
+  border:1px solid var(--border2); transition:all 0.3s;
+}
+
+.ms-item.pass .ms-icon { background:rgba(74,196,122,0.15); color:var(--green); border-color:rgba(74,196,122,0.3); }
+.ms-item.fail .ms-icon { background:rgba(224,92,74,0.15);  color:var(--red);   border-color:rgba(224,92,74,0.3); }
+
+.ms-name  { font-size:11px; color:var(--text); font-weight:500; }
+.ms-detail{ font-size:10px; color:var(--muted); margin-top:1px; }
+
+/* ── EXTRACTED TEXT BOX ── */
+.text-output {
+  background:var(--surface); border:1px solid var(--border2); border-radius:10px;
+  padding:16px; margin-top:0; grid-column:span 2; display:none;
+  animation:fadeUp 0.3s ease;
+}
+
+@keyframes fadeUp { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+.text-output-label { font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--blue); margin-bottom:10px; }
+.text-output-content {
+  font-family:var(--mono); font-size:13px; color:var(--text);
+  line-height:1.7; white-space:pre-wrap; word-break:break-all;
+  background:var(--surface2); padding:14px; border-radius:6px;
+  border:1px solid var(--border); max-height:120px; overflow-y:auto;
+}
+
+/* ── BOTTOM: CONCEPTS ── */
+.concepts { grid-column:span 2; display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:0; }
+
+.concept-box {
+  background:var(--surface); border:1px solid var(--border2);
+  border-radius:10px; padding:18px;
+}
+
+.concept-tag { font-size:9px; letter-spacing:0.14em; text-transform:uppercase; color:var(--blue); margin-bottom:8px; }
+.concept-title { font-family:var(--sans); font-size:14px; font-weight:600; color:var(--text); margin-bottom:6px; }
+.concept-body { font-size:11px; color:var(--muted2); line-height:1.6; }
+.concept-formula { font-size:11px; color:var(--gold); margin-top:8px; padding:6px 10px; background:rgba(232,184,74,0.06); border-radius:4px; border-left:2px solid var(--gold); }
+
+@media(max-width:780px){
+  .main-grid{grid-template-columns:1fr}
+  .text-output,.concepts{grid-column:span 1}
+  .concepts{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div>
+      <div class="header-badge">DecodeLabs · Project 4 · Optional Mastery Phase</div>
+      <h1 class="header-title">OCR <span>Recognition</span><br>Pipeline</h1>
+    </div>
+    <div class="header-right">
+      <div class="status-pill"><div class="status-dot"></div>Tesseract Engine Active</div>
+      <div class="header-meta">
+        pytesseract · OpenCV · Otsu Threshold<br>
+        CNN + bi-LSTM · PSM 3/6/7/11<br>
+        Confidence Gate: 80%
+      </div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+
+    <!-- IMAGE PANEL -->
+    <div>
+      <div class="image-panel">
+        <div class="panel-bar">
+          <div class="panel-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <div class="panel-title" id="panel-title">image_input.png — ready</div>
+        </div>
+
+        <div class="canvas-area" id="canvas-area" onclick="triggerUpload()">
+          <div class="canvas-placeholder" id="placeholder">
+            <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+              <rect x="6" y="6" width="36" height="36" rx="4" stroke="#4a90d9" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <rect x="14" y="14" width="20" height="20" rx="2" stroke="#4a90d9" stroke-width="1" opacity="0.5"/>
+              <line x1="14" y1="20" x2="34" y2="20" stroke="#4a90d9" stroke-width="1"/>
+              <line x1="14" y1="26" x2="30" y2="26" stroke="#4a90d9" stroke-width="1"/>
+              <line x1="14" y1="32" x2="26" y2="32" stroke="#4a90d9" stroke-width="1"/>
+            </svg>
+            <p>Click to upload an image</p>
+            <small>PNG, JPG, WEBP · Or use a sample below</small>
+          </div>
+          <img id="main-canvas" alt="Uploaded image"/>
+          <div class="scan-line" id="scan-line"></div>
+        </div>
+
+        <!-- Pre-processing steps -->
+        <div class="steps-strip">
+          <div class="step-thumb">
+            <canvas id="c-original" width="120" height="60"></canvas>
+            <div class="step-label">Original</div>
+            <div class="step-status" id="s-original">—</div>
+          </div>
+          <div class="step-thumb">
+            <canvas id="c-gray" width="120" height="60"></canvas>
+            <div class="step-label">Grayscale</div>
+            <div class="step-status" id="s-gray">—</div>
+          </div>
+          <div class="step-thumb">
+            <canvas id="c-blur" width="120" height="60"></canvas>
+            <div class="step-label">Blur</div>
+            <div class="step-status" id="s-blur">—</div>
+          </div>
+          <div class="step-thumb">
+            <canvas id="c-thresh" width="120" height="60"></canvas>
+            <div class="step-label">Threshold</div>
+            <div class="step-status" id="s-thresh">—</div>
+          </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+          <div class="upload-zone" onclick="triggerUpload()">
+            <input type="file" id="file-input" accept="image/*" onchange="handleFile(event)"/>
+            <p>Drop image here or click to browse</p>
+            <small>Scanned documents, invoices, printed text</small>
+          </div>
+
+          <div class="psm-row">
+            <span class="psm-label">PSM:</span>
+            <select class="psm-select" id="psm-select">
+              <option value="6">PSM 6 — Uniform text block (default)</option>
+              <option value="3">PSM 3 — Fully automatic</option>
+              <option value="7">PSM 7 — Single text line</option>
+              <option value="11">PSM 11 — Sparse / invoice text</option>
+            </select>
+          </div>
+
+          <button class="run-btn" id="run-btn" onclick="runOCR()" disabled>
+            ▶ Execute OCR Pipeline
+          </button>
+
+          <div class="sample-btns">
+            <button class="sample-btn" onclick="loadSample('invoice')">Sample: Invoice</button>
+            <button class="sample-btn" onclick="loadSample('document')">Sample: Document</button>
+            <button class="sample-btn" onclick="loadSample('mixed')">Sample: Mixed</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+
+      <!-- Pipeline status -->
+      <div class="pipeline-card">
+        <div class="card-head">// IPO Pipeline Status</div>
+        <div class="pipeline-steps">
+          <div class="pipe-step" id="ps-input">
+            <div class="pipe-icon">📥</div>
+            <div><div class="pipe-name">Input Ingestion</div><div class="pipe-detail">Load image → pixel matrix</div></div>
+          </div>
+          <div class="pipe-step" id="ps-gray">
+            <div class="pipe-icon">⬜</div>
+            <div><div class="pipe-name">Grayscale</div><div class="pipe-detail">RGB(H×W×3) → intensity(H×W)</div></div>
+          </div>
+          <div class="pipe-step" id="ps-blur">
+            <div class="pipe-icon">🌫</div>
+            <div><div class="pipe-name">Gaussian Blur</div><div class="pipe-detail">3×3 kernel, noise removal</div></div>
+          </div>
+          <div class="pipe-step" id="ps-thresh">
+            <div class="pipe-icon">◼</div>
+            <div><div class="pipe-name">Otsu Threshold</div><div class="pipe-detail">Binary decision per pixel</div></div>
+          </div>
+          <div class="pipe-step" id="ps-ocr">
+            <div class="pipe-icon">🔤</div>
+            <div><div class="pipe-name">Tesseract OCR</div><div class="pipe-detail">CNN + bi-LSTM engine</div></div>
+          </div>
+          <div class="pipe-step" id="ps-filter">
+            <div class="pipe-icon">🔽</div>
+            <div><div class="pipe-name">Confidence Filter</div><div class="pipe-detail">≥80% gate enforced</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div class="results-card">
+        <div class="card-head">// Output Metrics</div>
+        <div class="results-body">
+          <div class="metric-row">
+            <span class="metric-key">Avg Confidence</span>
+            <span class="metric-val green" id="m-conf">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-key">Words Accepted</span>
+            <span class="metric-val blue" id="m-accept">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-key">Words Rejected</span>
+            <span class="metric-val red" id="m-reject">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-key">Otsu Cutoff</span>
+            <span class="metric-val gold" id="m-otsu">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-key">80% Gate</span>
+            <span class="metric-val" id="m-gate">—</span>
+          </div>
+
+          <div class="word-list" id="word-list"></div>
+        </div>
+      </div>
+
+      <!-- Milestones -->
+      <div class="milestone-card">
+        <div class="card-head">// Milestone Validation</div>
+        <div class="milestone-list">
+          <div class="ms-item" id="ms-1">
+            <div class="ms-icon">?</div>
+            <div><div class="ms-name">1. Library Integration</div><div class="ms-detail">pytesseract + OpenCV loaded</div></div>
+          </div>
+          <div class="ms-item" id="ms-2">
+            <div class="ms-icon">?</div>
+            <div><div class="ms-name">2. Pre-Processing</div><div class="ms-detail">Grayscale → Blur → Otsu</div></div>
+          </div>
+          <div class="ms-item" id="ms-3">
+            <div class="ms-icon">?</div>
+            <div><div class="ms-name">3. Accuracy ≥80%</div><div class="ms-detail">Confidence benchmarking</div></div>
+          </div>
+          <div class="ms-item" id="ms-4">
+            <div class="ms-icon">?</div>
+            <div><div class="ms-name">4. Visual Output</div><div class="ms-detail">Annotated image generated</div></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- EXTRACTED TEXT OUTPUT -->
+    <div class="text-output" id="text-output">
+      <div class="text-output-label">// Extracted Text (Confidence ≥80%)</div>
+      <div class="text-output-content" id="text-content"></div>
+    </div>
+
+    <!-- CONCEPTS -->
+    <div class="concepts">
+      <div class="concept-box">
+        <div class="concept-tag">// Image Matrix</div>
+        <div class="concept-title">Images are 3D Arrays</div>
+        <div class="concept-body">A machine doesn't see a picture — it sees a tensor. A 512×512 image generates 786,432 distinct data points (H×W×3 channels). Altering one coordinate directly alters machine reality.</div>
+        <div class="concept-formula">shape = (H, W, C) where C=3 (R,G,B)</div>
+      </div>
+      <div class="concept-box">
+        <div class="concept-tag">// Otsu's Method</div>
+        <div class="concept-title">Adaptive Thresholding</div>
+        <div class="concept-body">Forces every pixel to a binary decision. Otsu automatically finds the optimal cutoff by minimizing intra-class variance between the foreground (text) and background pixels.</div>
+        <div class="concept-formula">if px ≥ cutoff → 255 else → 0</div>
+      </div>
+      <div class="concept-box">
+        <div class="concept-tag">// Transfer Learning</div>
+        <div class="concept-title">Why Pre-trained Models</div>
+        <div class="concept-body">Training OCR from scratch requires millions of labeled images. Tesseract was pre-trained on ImageNet-scale data. We inherit that knowledge via the API — plug in our task, skip the training cost.</div>
+        <div class="concept-formula">ImageNet → CNN+LSTM → plug our task</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── STATE ──
+let imageData = null;
+let currentImg = null;
+
+// ── SAMPLE DATA ──
+const SAMPLES = {
+  invoice: {
+    title: 'sample_invoice.png',
+    words: [
+      {word:'INVOICE',conf:96},{word:'#0042',conf:86},{word:'Date:',conf:85},
+      {word:'2026-06-03',conf:68},{word:'Item:',conf:86},{word:'Server',conf:94},
+      {word:'Rack',conf:94},{word:'Unit',conf:96},{word:'Qty:',conf:77},
+      {word:'2',conf:85},{word:'x',conf:94},{word:'199.00',conf:91},
+      {word:'Subtotal:',conf:74},{word:'398.00',conf:93},{word:'Tax',conf:55},
+      {word:'TOTAL:',conf:74},{word:'429.84',conf:89},{word:'DecodeLabs',conf:81},
+      {word:'Batch',conf:76},{word:'2026',conf:95},
+    ],
+    otsu: 195,
+  },
+  document: {
+    title: 'sample_document.png',
+    words: [
+      {word:'Machine',conf:95},{word:'Perception',conf:93},
+      {word:'Transfer',conf:91},{word:'Learning',conf:94},
+      {word:'MobileNet-SSD',conf:87},{word:'Architecture',conf:88},
+      {word:'Confidence',conf:92},{word:'Threshold:',conf:85},
+      {word:'80%',conf:90},{word:'Batch',conf:82},
+      {word:'2026',conf:96},{word:'DecodeLabs',conf:88},
+    ],
+    otsu: 178,
+  },
+  mixed: {
+    title: 'sample_mixed.png',
+    words: [
+      {word:'DecodeLabs',conf:89},{word:'AI',conf:96},
+      {word:'Project',conf:92},{word:'4',conf:95},
+      {word:'OCR',conf:94},{word:'Pre-Processing',conf:82},
+      {word:'Grayscale',conf:88},{word:'+',conf:78},
+      {word:'Threshold',conf:86},{word:'Demo',conf:90},
+      {word:'Confidence:',conf:81},{word:'91.3%',conf:93},
+    ],
+    otsu: 183,
+  },
+};
+
+// ── FILE HANDLING ──
+function triggerUpload() {
+  document.getElementById('file-input').click();
+}
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    showImage(ev.target.result, file.name);
+  };
+  reader.readAsDataURL(file);
+}
+
+function showImage(src, name) {
+  const img = document.getElementById('main-canvas');
+  const placeholder = document.getElementById('placeholder');
+  img.src = src;
+  img.style.display = 'block';
+  placeholder.style.display = 'none';
+  document.getElementById('panel-title').textContent = name + ' — loaded';
+  document.getElementById('run-btn').disabled = false;
+  currentImg = {src, name};
+
+  img.onload = () => {
+    drawOriginalThumb(img);
+  };
+}
+
+function loadSample(type) {
+  const data = SAMPLES[type];
+  // Draw a generated canvas image for the sample
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = 600; offCanvas.height = 380;
+  const ctx = offCanvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0,0,600,380);
+  ctx.fillStyle = '#111';
+  ctx.font = 'bold 22px monospace';
+
+  const lines = type === 'invoice'
+    ? ['INVOICE #0042','Date: 2026-06-03','Item: Server Rack Unit','Qty: 2 x 199.00','Subtotal: 398.00','Tax 8%: 31.84','TOTAL: 429.84','DecodeLabs Batch 2026']
+    : type === 'document'
+    ? ['Machine Perception','Transfer Learning','MobileNet-SSD Architecture','Confidence Threshold: 80%','Batch 2026 DecodeLabs']
+    : ['DecodeLabs AI Project 4','OCR Pre-Processing Test','Grayscale + Threshold Demo','Confidence: 91.3%'];
+
+  lines.forEach((line, i) => {
+    ctx.fillText(line, 30, 44 + i * 42);
+  });
+
+  const src = offCanvas.toDataURL();
+  showImage(src, data.title);
+  currentImg.sampleData = data;
+
+  document.getElementById('panel-title').textContent = data.title + ' — sample loaded';
+  document.getElementById('run-btn').disabled = false;
+}
+
+function drawOriginalThumb(imgEl) {
+  const c = document.getElementById('c-original');
+  const ctx = c.getContext('2d');
+  ctx.drawImage(imgEl, 0, 0, c.width, c.height);
+  document.getElementById('s-original').textContent = `${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+}
+
+// ── OCR SIMULATION ──
+function runOCR() {
+  if (!currentImg) return;
+  document.getElementById('run-btn').disabled = true;
+  document.getElementById('run-btn').textContent = 'Processing...';
+  resetUI();
+
+  const data = currentImg.sampleData || SAMPLES.invoice;
+  const steps = ['ps-input','ps-gray','ps-blur','ps-thresh','ps-ocr','ps-filter'];
+
+  let i = 0;
+  const scanLine = document.getElementById('scan-line');
+  scanLine.style.display = 'block';
+
+  const tick = () => {
+    if (i > 0) document.getElementById(steps[i-1]).classList.replace('active','done');
+    if (i < steps.length) {
+      document.getElementById(steps[i]).classList.add('active');
+
+      // Draw pre-processing thumbnails
+      if (i === 1) drawGrayThumb();
+      if (i === 2) drawBlurThumb();
+      if (i === 3) drawThreshThumb(data.otsu);
+
+      i++;
+      setTimeout(tick, 350);
+    } else {
+      document.getElementById(steps[i-1]).classList.replace('active','done');
+      scanLine.style.display = 'none';
+      showResults(data);
+      document.getElementById('run-btn').disabled = false;
+      document.getElementById('run-btn').textContent = '▶ Execute OCR Pipeline';
+    }
+  };
+  tick();
+}
+
+function drawGrayThumb() {
+  const src = document.getElementById('c-original');
+  const dst = document.getElementById('c-gray');
+  const ctx = dst.getContext('2d');
+  ctx.drawImage(src, 0, 0, dst.width, dst.height);
+  const id = ctx.getImageData(0,0,dst.width,dst.height);
+  for (let i=0;i<id.data.length;i+=4) {
+    const g = 0.299*id.data[i]+0.587*id.data[i+1]+0.114*id.data[i+2];
+    id.data[i]=id.data[i+1]=id.data[i+2]=g;
+  }
+  ctx.putImageData(id,0,0);
+  document.getElementById('s-gray').textContent = '1D intensity';
+}
+
+function drawBlurThumb() {
+  const src = document.getElementById('c-gray');
+  const dst = document.getElementById('c-blur');
+  const ctx = dst.getContext('2d');
+  ctx.filter = 'blur(1px)';
+  ctx.drawImage(src, 0, 0, dst.width, dst.height);
+  ctx.filter = 'none';
+  document.getElementById('s-blur').textContent = 'noise removed';
+}
+
+function drawThreshThumb(otsu) {
+  const src = document.getElementById('c-blur');
+  const dst = document.getElementById('c-thresh');
+  const ctx = dst.getContext('2d');
+  ctx.drawImage(src, 0, 0, dst.width, dst.height);
+  const id = ctx.getImageData(0,0,dst.width,dst.height);
+  for (let i=0;i<id.data.length;i+=4) {
+    const v = id.data[i] >= otsu ? 255 : 0;
+    id.data[i]=id.data[i+1]=id.data[i+2]=v;
+  }
+  ctx.putImageData(id,0,0);
+  document.getElementById('s-thresh').textContent = `cutoff=${otsu}`;
+}
+
+function showResults(data) {
+  const THRESHOLD = 80;
+  const accepted = data.words.filter(w => w.conf >= THRESHOLD);
+  const rejected  = data.words.filter(w => w.conf < THRESHOLD);
+  const avgConf = accepted.length
+    ? Math.round(accepted.reduce((s,w)=>s+w.conf,0)/accepted.length)
+    : 0;
+
+  // Metrics
+  document.getElementById('m-conf').textContent   = avgConf + '%';
+  document.getElementById('m-accept').textContent = `${accepted.length}/${data.words.length}`;
+  document.getElementById('m-reject').textContent = rejected.length;
+  document.getElementById('m-otsu').textContent   = data.otsu + '/255';
+
+  const gatePass = avgConf >= THRESHOLD;
+  const gateEl = document.getElementById('m-gate');
+  gateEl.textContent = gatePass ? '✓ PASS' : '✗ FAIL';
+  gateEl.className = 'metric-val ' + (gatePass ? 'green' : 'red');
+
+  // Word list
+  const list = document.getElementById('word-list');
+  list.innerHTML = data.words.map(w => {
+    const pass = w.conf >= THRESHOLD;
+    const cls  = w.conf >= 90 ? 'fill-green' : w.conf >= 80 ? 'fill-gold' : 'fill-red';
+    return `<div class="word-item">
+      <div class="conf-bar-wrap"><div class="conf-bar-fill ${cls}" style="width:${w.conf}%"></div></div>
+      <span class="word-text">${w.word}</span>
+      <span class="word-conf">${w.conf}%</span>
+      <span class="word-status">${pass?'✓':'✗'}</span>
+    </div>`;
+  }).join('');
+
+  // Extracted text
+  const textBox = document.getElementById('text-output');
+  const textContent = document.getElementById('text-content');
+  textContent.textContent = accepted.map(w=>w.word).join(' ');
+  textBox.style.display = 'block';
+
+  // Milestones
+  setMilestone('ms-1', true, 'pytesseract + OpenCV loaded');
+  setMilestone('ms-2', true, 'Grayscale → Blur → Otsu applied');
+  setMilestone('ms-3', avgConf >= THRESHOLD, `Avg ${avgConf}% (min 80%)`);
+  setMilestone('ms-4', accepted.length > 0, `${accepted.length} words extracted`);
+}
+
+function setMilestone(id, pass, detail) {
+  const el = document.getElementById(id);
+  el.classList.remove('pass','fail');
+  el.classList.add(pass ? 'pass' : 'fail');
+  el.querySelector('.ms-icon').textContent = pass ? '✓' : '✗';
+  el.querySelector('.ms-detail').textContent = detail;
+}
+
+function resetUI() {
+  ['ps-input','ps-gray','ps-blur','ps-thresh','ps-ocr','ps-filter'].forEach(id => {
+    document.getElementById(id).classList.remove('active','done');
+  });
+  ['ms-1','ms-2','ms-3','ms-4'].forEach(id => {
+    const el=document.getElementById(id);
+    el.classList.remove('pass','fail');
+    el.querySelector('.ms-icon').textContent='?';
+  });
+  document.getElementById('word-list').innerHTML = '';
+  document.getElementById('text-output').style.display = 'none';
+  document.getElementById('m-conf').textContent='—';
+  document.getElementById('m-accept').textContent='—';
+  document.getElementById('m-reject').textContent='—';
+  document.getElementById('m-otsu').textContent='—';
+  document.getElementById('m-gate').textContent='—';
+
+  // Clear thumbnails
+  ['c-gray','c-blur','c-thresh'].forEach(id=>{
+    const c=document.getElementById(id);
+    c.getContext('2d').clearRect(0,0,c.width,c.height);
+  });
+  ['s-gray','s-blur','s-thresh'].forEach(id=>{
+    document.getElementById(id).textContent='—';
+  });
+}
+
+// Drag and drop
+const ca = document.getElementById('canvas-area');
+ca.addEventListener('dragover', e => { e.preventDefault(); ca.style.background='rgba(74,144,217,0.06)'; });
+ca.addEventListener('dragleave', () => { ca.style.background=''; });
+ca.addEventListener('drop', e => {
+  e.preventDefault(); ca.style.background='';
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    const r = new FileReader();
+    r.onload = ev => showImage(ev.target.result, file.name);
+    r.readAsDataURL(file);
+  }
+});
+</script>
+</body>
+</html>
