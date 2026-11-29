@@ -1,4 +1,4 @@
-## OCR Recognition Pipeline *(Optional Mastery)*
+## OCR Recognition Pipeline 
 `ocr_pipeline.py` · `ocr_ui.html`
 pytesseract · OpenCV · Grayscale → Gaussian Blur → Otsu Threshold · 80% confidence gate · All 4 milestones pass
 
