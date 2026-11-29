@@ -1,33 +1,4 @@
-# DecodeLabs AI Projects — Batch 2026
-
-![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-1.x-orange?style=flat-square)
-![OpenCV](https://img.shields.io/badge/OpenCV-4.x-green?style=flat-square)
-![Status](https://img.shields.io/badge/Projects-4%2F4_Complete-00c47a?style=flat-square)
-
----
-
-## Project 1 — Rule-Based AI Chatbot
-`chatbot.py` · `index.html`
-Dictionary-based chatbot · O(1) lookup · IPO model · zero hallucination
-
-## Project 2 — KNN Iris Classifier
-`classifier.py` · `classifier_ui.html`
-KNN · StandardScaler · 80/20 split · Confusion Matrix · F1 Score · 100% accuracy
-```bash
-pip install scikit-learn numpy
-python classifier.py
-```
-
-## Project 3 — AI Recommendation Engine
-`recommender.py` · `recommender_ui.html`
-Content-based filtering · TF-IDF · Cosine Similarity · Top-3 ranking · Cold Start bypass
-```bash
-pip install scikit-learn numpy
-python recommender.py
-```
-
-## Project 4 — OCR Recognition Pipeline *(Optional Mastery)*
+## OCR Recognition Pipeline *(Optional Mastery)*
 `ocr_pipeline.py` · `ocr_ui.html`
 pytesseract · OpenCV · Grayscale → Gaussian Blur → Otsu Threshold · 80% confidence gate · All 4 milestones pass
 
@@ -73,6 +44,3 @@ Overall: ✓ ALL MILESTONES PASSED
 - **80% Confidence Gate** — `if confidence >= 0.80: keep word` else `drop_detection()`
 - **PSM modes** — controls how Tesseract segments the page (critical for accuracy)
 
----
-
-Fatima Aleem · DecodeLabs Batch 2026
